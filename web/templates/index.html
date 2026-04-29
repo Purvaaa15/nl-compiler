@@ -1,0 +1,831 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1.0"/>
+<title>LinguaCode — NL Compiler</title>
+<style>
+  :root {
+    --bg:      #0f0f15;
+    --bg2:     #16161f;
+    --bg3:     #1e1e2e;
+    --surface: #252535;
+    --border:  rgba(255,255,255,0.08);
+    --border2: rgba(255,255,255,0.15);
+    --text:    #e0e0f0;
+    --muted:   #6b6b8a;
+    --accent:  #7c6af7;
+    --accent2: #c084fc;
+    --green:   #4ade80;
+    --amber:   #fbbf24;
+    --red:     #f87171;
+    --cyan:    #22d3ee;
+    --mono:    'Fira Code', 'Cascadia Code', monospace;
+    --sans:    'Segoe UI', system-ui, sans-serif;
+  }
+
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { background: var(--bg); color: var(--text); font-family: var(--sans);
+         font-size: 14px; line-height: 1.6; min-height: 100vh; }
+
+  /* ── NAV ── */
+  nav { background: var(--bg2); border-bottom: 1px solid var(--border);
+        padding: 0 24px; height: 52px; display: flex; align-items: center;
+        justify-content: space-between; position: sticky; top: 0; z-index: 100; }
+  .logo { font-size: 1.1rem; font-weight: 700;
+          background: linear-gradient(135deg,var(--accent),var(--accent2));
+          background-clip: text;
+          -webkit-background-clip: text;
+          -webkit-text-fill-color: transparent; }
+  .nav-meta { font-size: 12px; color: var(--muted); font-family: var(--mono); }
+
+  /* ── LAYOUT ── */
+  .container { max-width: 1400px; margin: 0 auto; padding: 24px; }
+  .top-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px;
+              margin-bottom: 16px; }
+  .full-row { margin-bottom: 16px; }
+  .bottom-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 16px; }
+
+  @media(max-width:900px) {
+    .top-grid { grid-template-columns: 1fr; }
+    .bottom-grid { grid-template-columns: 1fr; }
+  }
+
+  /* ── PANELS ── */
+  .panel { background: var(--bg2); border: 1px solid var(--border);
+           border-radius: 12px; overflow: hidden; transition: border-color .2s; }
+  .panel:focus-within { border-color: rgba(124,106,247,.4); }
+  .panel-header { display: flex; align-items: center; justify-content: space-between;
+                  padding: 10px 16px; border-bottom: 1px solid var(--border);
+                  background: rgba(255,255,255,.02); }
+  .panel-title { font-family: var(--mono); font-size: 11px; color: var(--muted);
+                 letter-spacing: .08em; text-transform: uppercase; }
+  .panel-body { padding: 16px; }
+  .tl { display: flex; gap: 5px; }
+  .tl span { width: 10px; height: 10px; border-radius: 50%; }
+  .tl .r { background: #ff5f57; } .tl .y { background: #febc2e; }
+  .tl .g { background: #28c840; }
+
+  /* ── INPUT ── */
+  .lang-tabs { display: flex; gap: 3px; background: var(--bg3);
+               border-radius: 7px; padding: 3px; margin-bottom: 12px; }
+  .lang-tab { flex: 1; padding: 6px 8px; border-radius: 5px; border: none;
+              background: transparent; color: var(--muted); font-size: 12px;
+              font-family: var(--mono); cursor: pointer; transition: all .18s;
+              text-align: center; }
+  .lang-tab.active { background: var(--surface); color: var(--text);
+                     box-shadow: 0 1px 4px rgba(0,0,0,.4); }
+  .nl-input { width: 100%; background: transparent; border: none; outline: none;
+              resize: none; color: var(--text); font-family: var(--sans);
+              font-size: 15px; line-height: 1.6; caret-color: var(--accent);
+              min-height: 90px; }
+  .nl-input::placeholder { color: rgba(107,107,138,.6); }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
+  .chip { padding: 3px 10px; background: var(--bg3); border: 1px solid var(--border);
+          border-radius: 100px; font-size: 11px; color: var(--muted); cursor: pointer;
+          font-family: var(--mono); transition: all .18s; }
+  .chip:hover { color: var(--accent2); border-color: rgba(192,132,252,.35); }
+  .compile-btn { width: 100%; margin-top: 14px; padding: 11px;
+                 background: linear-gradient(135deg,var(--accent),var(--accent2));
+                 border: none; border-radius: 8px; color: white; font-size: 14px;
+                 font-weight: 600; cursor: pointer; transition: all .2s;
+                 display: flex; align-items: center; justify-content: center; gap: 8px; }
+  .compile-btn:hover { transform: translateY(-1px);
+                       box-shadow: 0 6px 20px rgba(124,106,247,.4); }
+  .compile-btn:disabled { opacity: .6; pointer-events: none; }
+  .spinner { width: 15px; height: 15px; border: 2px solid rgba(255,255,255,.3);
+             border-top-color: white; border-radius: 50%;
+             animation: spin .6s linear infinite; display: none; }
+  .loading .spinner { display: block; }
+  .loading .btn-lbl { display: none; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .status-bar { display: flex; align-items: center; gap: 8px; margin-top: 10px;
+                font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .sdot { width: 6px; height: 6px; border-radius: 50%; background: var(--muted); }
+  .sdot.ok  { background: var(--green); box-shadow: 0 0 5px rgba(74,222,128,.5); }
+  .sdot.err { background: var(--red); }
+  .sdot.run { background: var(--amber); animation: pulse 1s infinite; }
+  @keyframes pulse { 0%,100%{opacity:1} 50%{opacity:.4} }
+
+  /* ── TOKENS ── */
+  .token-stream { display: flex; flex-wrap: wrap; gap: 6px; min-height: 40px; }
+  .tok { padding: 3px 9px; border-radius: 5px; font-family: var(--mono);
+         font-size: 11px; border: 1px solid; }
+  .tok-VERB      { background:rgba(124,106,247,.12); border-color:rgba(124,106,247,.3); color:#a78bfa; }
+  .tok-OPERATION { background:rgba(34,211,238,.1);   border-color:rgba(34,211,238,.3);  color:#22d3ee; }
+  .tok-DATATYPE  { background:rgba(251,191,36,.1);   border-color:rgba(251,191,36,.3);  color:#fbbf24; }
+  .tok-LOOP      { background:rgba(248,113,113,.1);  border-color:rgba(248,113,113,.3); color:#f87171; }
+  .tok-CONDITION { background:rgba(74,222,128,.1);   border-color:rgba(74,222,128,.3);  color:#4ade80; }
+  .tok-NUMBER    { background:rgba(192,132,252,.1);  border-color:rgba(192,132,252,.3); color:#c084fc; }
+  .tok-CONJUNCTION { background:rgba(255,255,255,.04); border-color:var(--border); color:var(--muted); }
+  .tok-IDENTIFIER  { background:rgba(255,255,255,.06); border-color:var(--border2); color:var(--text); }
+  .tok-UNKNOWN   { background:rgba(248,113,113,.08); border-color:rgba(248,113,113,.2); color:#f87171; }
+
+  /* ── INTENT CARDS ── */
+  .intent-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .icard { background: var(--bg3); border: 1px solid var(--border);
+           border-radius: 8px; padding: 10px 12px; }
+  .icard-key { font-size: 10px; color: var(--muted); font-family: var(--mono);
+               letter-spacing: .06em; margin-bottom: 3px; }
+  .icard-val { font-size: 13px; color: var(--accent2); font-family: var(--mono);
+               font-weight: 500; }
+  .conf-bar { height: 4px; background: var(--bg); border-radius: 2px;
+              margin-top: 6px; overflow: hidden; }
+  .conf-fill { height: 100%; border-radius: 2px;
+               background: linear-gradient(90deg,var(--accent),var(--accent2));
+               transition: width .5s ease; }
+
+  /* ── CODE OUTPUT ── */
+  .code-wrap { background: var(--bg3); border-radius: 8px; overflow: auto;
+               max-height: 380px; }
+  .code-table { width: 100%; border-collapse: collapse; }
+  .code-table td { padding: 1px 0; vertical-align: top; }
+  .ln { color: rgba(107,107,138,.4); font-family: var(--mono); font-size: 12px;
+        text-align: right; padding: 0 12px 0 8px; user-select: none;
+        min-width: 36px; }
+  .lc { font-family: var(--mono); font-size: 12.5px; white-space: pre;
+        padding-right: 16px; }
+  .kw   { color: #c084fc; } .fn  { color: #60a5fa; }
+  .str  { color: #4ade80; } .num { color: #fbbf24; }
+  .cm   { color: rgba(107,107,138,.7); font-style: italic; }
+  .op   { color: #f87171; } .inc { color: #22d3ee; }
+
+  /* ── AST ── */
+  .ast-tree { font-family: var(--mono); font-size: 12px; line-height: 1.8;
+              overflow: auto; max-height: 380px; background: var(--bg3);
+              border-radius: 8px; padding: 12px; }
+  .ast-node { cursor: default; }
+  .ast-node:hover { background: rgba(255,255,255,.03); border-radius: 4px; }
+  .ast-type    { color: var(--cyan); }
+  .ast-prop    { color: var(--muted); }
+  .ast-val     { color: var(--amber); }
+  .ast-Program { color: #a78bfa; }
+  .ast-Function { color: #60a5fa; }
+  .ast-Condition { color: #4ade80; }
+  .ast-Loop    { color: #f87171; }
+  .ast-Return  { color: #fbbf24; }
+  .ast-Input   { color: #22d3ee; }
+  .ast-Output  { color: #c084fc; }
+  .ast-summary { display: flex; gap: 16px; margin-top: 10px;
+                 font-family: var(--mono); font-size: 11px; color: var(--muted); }
+  .ast-stat { background: var(--bg3); border: 1px solid var(--border);
+              border-radius: 6px; padding: 4px 10px; }
+  .ast-stat span { color: var(--accent2); }
+
+  /* ── IR ── */
+  .ir-wrap { font-family: var(--mono); font-size: 12px; line-height: 1.7;
+             background: var(--bg3); border-radius: 8px; padding: 12px;
+             overflow: auto; max-height: 380px; white-space: pre; }
+  .ir-label    { color: #fbbf24; font-weight: 600; }
+  .ir-op       { color: #a78bfa; }
+  .ir-func     { color: #60a5fa; font-weight: 600; }
+  .ir-comment  { color: rgba(107,107,138,.6); font-style: italic; }
+  .ir-temp     { color: #22d3ee; }
+  .ir-header   { color: var(--muted); }
+
+  /* ── OPT REPORT ── */
+  .opt-wrap { font-family: var(--mono); font-size: 12px; line-height: 1.7;
+              background: var(--bg3); border-radius: 8px; padding: 12px;
+              overflow: auto; max-height: 160px; white-space: pre; }
+  .opt-pass  { color: var(--text); }
+  .opt-num   { color: var(--accent2); }
+  .opt-saved { color: var(--green); }
+  .opt-total { color: var(--amber); font-weight: 600; }
+
+  /* ── PIPELINE STEPS ── */
+  .pipeline { display: flex; align-items: center; gap: 0;
+              background: var(--bg2); border: 1px solid var(--border);
+              border-radius: 10px; padding: 14px 20px; margin-bottom: 16px;
+              overflow-x: auto; }
+  .pstep { display: flex; flex-direction: column; align-items: center;
+           gap: 5px; min-width: 70px; text-align: center; }
+  .picon { width: 36px; height: 36px; border-radius: 8px;
+           display: flex; align-items: center; justify-content: center;
+           font-size: 15px; border: 1px solid var(--border);
+           transition: all .3s; }
+  .pstep.active .picon { border-color: var(--accent);
+                         box-shadow: 0 0 10px rgba(124,106,247,.3);
+                         animation: pulse 1s infinite; }
+  .pstep.done .picon { border-color: var(--green);
+                       background: rgba(74,222,128,.1); }
+  .plbl { font-size: 10px; color: var(--muted); font-family: var(--mono); }
+  .parrow { flex: 1; min-width: 20px; height: 1px; background: var(--border);
+            position: relative; margin: 0 4px; margin-bottom: 20px; }
+  .parrow::after { content:'›'; position:absolute; right:-6px; top:-9px;
+                   color:var(--muted); font-size:13px; }
+
+  /* ── TABS ── */
+  .tab-bar { display: flex; gap: 2px; border-bottom: 1px solid var(--border);
+             padding: 0 16px; }
+  .tab { padding: 8px 14px; border: none; background: transparent;
+         color: var(--muted); font-size: 12px; font-family: var(--mono);
+         cursor: pointer; border-bottom: 2px solid transparent;
+         transition: all .18s; }
+  .tab.active { color: var(--accent2); border-bottom-color: var(--accent2); }
+  .tab-content { display: none; padding: 16px; }
+  .tab-content.active { display: block; }
+
+  /* ── UTIL ── */
+  .empty-state { display: flex; align-items: center; justify-content: center;
+                 flex-direction: column; gap: 8px; min-height: 120px;
+                 color: var(--muted); font-size: 13px; }
+  .empty-icon { font-size: 28px; opacity: .2; }
+  .badge { display: inline-flex; padding: 2px 8px; border-radius: 100px;
+           font-size: 11px; font-family: var(--mono); }
+  .badge-green { background: rgba(74,222,128,.12); color: var(--green);
+                 border: 1px solid rgba(74,222,128,.3); }
+  .badge-red   { background: rgba(248,113,113,.12); color: var(--red);
+                 border: 1px solid rgba(248,113,113,.3); }
+  .copy-btn { font-size: 11px; padding: 3px 8px; border-radius: 5px;
+              border: 1px solid var(--border); background: transparent;
+              color: var(--muted); cursor: pointer; font-family: var(--mono);
+              transition: all .15s; }
+  .copy-btn:hover { color: var(--text); border-color: var(--border2); }
+  .toast { position: fixed; bottom: 24px; right: 24px; z-index: 999;
+           background: var(--surface); border: 1px solid var(--border2);
+           border-radius: 8px; padding: 10px 16px; font-size: 13px;
+           opacity: 0; transform: translateY(8px); pointer-events: none;
+           transition: all .3s; box-shadow: 0 8px 24px rgba(0,0,0,.5); }
+  .toast.show { opacity: 1; transform: none; }
+  .divider { height: 1px; background: var(--border); margin: 12px 0; }
+</style>
+</head>
+<body>
+
+<nav>
+  <div class="logo">✦ LinguaCode</div>
+  <div class="nav-meta" id="nav-meta">NL Compiler v2.0 — Ready</div>
+</nav>
+
+<div class="container">
+
+  <!-- Pipeline visualization -->
+  <div class="pipeline" id="pipeline">
+    <div class="pstep" id="ps-1"><div class="picon">📝</div><div class="plbl">Input</div></div>
+    <div class="parrow"></div>
+    <div class="pstep" id="ps-2"><div class="picon">🔤</div><div class="plbl">Lexer</div></div>
+    <div class="parrow"></div>
+    <div class="pstep" id="ps-3"><div class="picon">🌳</div><div class="plbl">Parser</div></div>
+    <div class="parrow"></div>
+    <div class="pstep" id="ps-4"><div class="picon">🔍</div><div class="plbl">Semantic</div></div>
+    <div class="parrow"></div>
+    <div class="pstep" id="ps-5"><div class="picon">🏗️</div><div class="plbl">AST</div></div>
+    <div class="parrow"></div>
+    <div class="pstep" id="ps-6"><div class="picon">⚙️</div><div class="plbl">IR/TAC</div></div>
+    <div class="parrow"></div>
+    <div class="pstep" id="ps-7"><div class="picon">⚡</div><div class="plbl">Optimizer</div></div>
+    <div class="parrow"></div>
+    <div class="pstep" id="ps-8"><div class="picon">✅</div><div class="plbl">Codegen</div></div>
+  </div>
+
+  <!-- Top row: Input + Code Output -->
+  <div class="top-grid">
+
+    <!-- INPUT PANEL -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="panel-title">input.nl</span>
+        <span id="char-count" style="font-family:var(--mono);font-size:11px;color:var(--muted)">0 chars</span>
+      </div>
+      <div class="panel-body">
+        <div class="lang-tabs">
+          <button class="lang-tab active" data-lang="python" onclick="setLang(this)">🐍 Python</button>
+          <button class="lang-tab" data-lang="c" onclick="setLang(this)">⚙️ C</button>
+<button class="lang-tab" data-lang="js" onclick="setLang(this)">🌐 JavaScript</button>
+          <button class="lang-tab" data-lang="java" onclick="setLang(this)">☕ Java</button>
+        </div>
+        <textarea class="nl-input" id="nl-input" rows="4"
+          placeholder='Try: "print factorial of a number" ...'
+          oninput="onInput(this)"></textarea>
+        <div class="chips">
+          <span class="chip" onclick="fill(this)">print factorial of a number</span>
+          <span class="chip" onclick="fill(this)">check if a number is prime</span>
+          <span class="chip" onclick="fill(this)">print fibonacci series</span>
+          <span class="chip" onclick="fill(this)">reverse a string</span>
+          <span class="chip" onclick="fill(this)">find sum of a list</span>
+          <span class="chip" onclick="fill(this)">sort an array</span>
+          <span class="chip" onclick="fill(this)">count vowels in a string</span>
+          <span class="chip" onclick="fill(this)">convert number to binary</span>
+          <span class="chip" onclick="fill(this)">find average of numbers</span>
+          <span class="chip" onclick="fill(this)">check if string is palindrome</span>
+          <span class="chip" onclick="fill(this)">find lcm and gcd of two numbers</span>
+        </div>
+        <button class="compile-btn" id="compile-btn" onclick="compile()">
+          <div class="spinner"></div>
+          <span class="btn-lbl">⚡ &nbsp;Compile</span>
+        </button>
+        <div class="status-bar">
+          <span class="sdot" id="sdot"></span>
+          <span id="status-msg">Ready to compile</span>
+        </div>
+      </div>
+    </div>
+
+    <!-- CODE OUTPUT PANEL -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="panel-title" id="out-filename">output.py</span>
+        <div style="display:flex;gap:8px;align-items:center">
+          <span id="result-badge"></span>
+          <button class="copy-btn" onclick="downloadReport()" style="color:var(--amber);border-color:rgba(251,191,36,.3)">⬇ Report</button>
+          <button class="copy-btn" onclick="copyCode()">Copy</button>
+        </div>
+      </div>
+      <div class="panel-body">
+        <div class="code-wrap" id="code-output">
+          <div class="empty-state">
+            <div class="empty-icon">✦</div>
+            <div>Generated code appears here</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TOKENS ROW -->
+  <div class="full-row">
+    <div class="panel">
+      <div class="panel-header">
+        <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="panel-title">Stage 1 — Lexer tokens</span>
+        <span id="token-count" style="font-size:11px;font-family:var(--mono);color:var(--muted)"></span>
+      </div>
+      <div class="panel-body">
+        <div class="token-stream" id="token-stream">
+          <div style="color:var(--muted);font-size:12px;font-family:var(--mono)">
+            Tokens appear here after compilation...
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- INTENT ROW -->
+  <div class="full-row">
+    <div class="panel">
+      <div class="panel-header">
+        <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="panel-title">Stage 2 — Parser intent</span>
+      </div>
+      <div class="panel-body">
+        <div class="intent-grid" id="intent-grid">
+          <div class="icard"><div class="icard-key">ACTION</div>
+            <div class="icard-val" id="i-action">—</div></div>
+          <div class="icard"><div class="icard-key">INPUT TYPE</div>
+            <div class="icard-val" id="i-type">—</div></div>
+          <div class="icard"><div class="icard-key">LANGUAGE</div>
+            <div class="icard-val" id="i-lang">—</div></div>
+          <div class="icard">
+            <div class="icard-key">CONFIDENCE</div>
+            <div class="icard-val" id="i-conf">—</div>
+            <div class="conf-bar"><div class="conf-fill" id="conf-fill" style="width:0%"></div></div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- SUGGESTIONS ROW (shown only on failure) -->
+  <div class="full-row" id="suggestions-row" style="display:none">
+    <div class="panel" style="border-color:rgba(248,113,113,.3)">
+      <div class="panel-header">
+        <span class="panel-title" style="color:var(--red)">⚠ Compile failed — did you mean?</span>
+      </div>
+      <div class="panel-body" id="suggestions-body"></div>
+    </div>
+  </div>
+
+  <!-- BOTTOM ROW: AST + IR + Optimizer -->
+
+  <div class="bottom-grid">
+
+    <!-- AST PANEL -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="panel-title">Stage 3 — AST</span>
+      </div>
+      <div class="ast-tree" id="ast-tree">
+        <div class="empty-state">
+          <div class="empty-icon">🌳</div>
+          <div>AST appears here</div>
+        </div>
+      </div>
+      <div class="ast-summary" id="ast-summary" style="padding:0 12px 12px"></div>
+    </div>
+
+    <!-- IR/TAC PANEL -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="panel-title">Stage 4 — IR / TAC</span>
+        <div>
+          <button class="tab" id="tab-raw" onclick="showIR('raw')"
+            style="border-bottom:2px solid var(--accent2);color:var(--accent2);padding:4px 10px;font-size:11px">
+            Raw
+          </button>
+          <button class="tab" id="tab-opt" onclick="showIR('opt')"
+            style="border-bottom:2px solid transparent;color:var(--muted);padding:4px 10px;font-size:11px">
+            Optimized
+          </button>
+        </div>
+      </div>
+      <div class="ir-wrap" id="ir-output">
+        <div class="empty-state">
+          <div class="empty-icon">⚙️</div>
+          <div>TAC appears here</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- OPTIMIZER PANEL -->
+    <div class="panel">
+      <div class="panel-header">
+        <div class="tl"><span class="r"></span><span class="y"></span><span class="g"></span></div>
+        <span class="panel-title">Stage 5 — Optimizer</span>
+      </div>
+      <div class="panel-body" style="padding:12px">
+        <div class="opt-wrap" id="opt-output">
+          <div class="empty-state">
+            <div class="empty-icon">⚡</div>
+            <div>Optimizer report here</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<script>
+let currentLang = 'python';
+let lastResult  = null;
+let rawIR       = '';
+let optIR       = '';
+
+// ── Lang switcher ─────────────────────────────────────────────────────────
+function setLang(btn) {
+  document.querySelectorAll('.lang-tab').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+  currentLang = btn.dataset.lang;
+  const extMap = {python:'py', c:'c', js:'js', java:'java'};
+  const ext = extMap[currentLang] || currentLang;
+  document.getElementById('out-filename').textContent = 'output.' + ext;
+}
+
+// ── Input handler ──────────────────────────────────────────────────────────
+function onInput(el) {
+  document.getElementById('char-count').textContent = el.value.length + ' chars';
+}
+
+function fill(el) {
+  const inp = document.getElementById('nl-input');
+  inp.value = el.textContent;
+  onInput(inp);
+  inp.focus();
+}
+
+// ── Pipeline animation ────────────────────────────────────────────────────
+async function animatePipeline() {
+  const steps = ['ps-1','ps-2','ps-3','ps-4','ps-5','ps-6','ps-7','ps-8'];
+  steps.forEach(id => {
+    const el = document.getElementById(id);
+    if (el) el.classList.remove('active','done');
+  });
+  for (let i = 0; i < steps.length; i++) {
+    if (i > 0) document.getElementById(steps[i-1])?.classList.replace('active','done');
+    document.getElementById(steps[i])?.classList.add('active');
+    await delay(180);
+  }
+  document.getElementById(steps[steps.length-1])?.classList.replace('active','done');
+}
+
+// ── Compile ───────────────────────────────────────────────────────────────
+async function compile() {
+  const sentence = document.getElementById('nl-input').value.trim();
+  if (!sentence) { showToast('⚠ Please enter an instruction'); return; }
+
+  const btn = document.getElementById('compile-btn');
+  btn.classList.add('loading');
+  btn.disabled = true;
+  setStatus('run', 'Compiling...');
+  document.getElementById('nav-meta').textContent = 'Compiling...';
+
+  animatePipeline();
+
+  try {
+    const res  = await fetch('/api/compile', {
+      method:  'POST',
+      headers: {'Content-Type':'application/json'},
+      body:    JSON.stringify({sentence, language: currentLang}),
+    });
+    const data = await res.json();
+    lastResult = data;
+
+    if (data.success) {
+      document.getElementById('suggestions-row').style.display = 'none';
+      renderCode(data.code);
+      renderTokens(data.tokens);
+      renderIntent(data);
+      renderAST(data.ast, data.ast_summary);
+      rawIR = data.ir_code;
+      optIR = data.ir_optimized;
+      showIR('raw');
+      renderOpt(data.opt_report);
+      setStatus('ok', `✓ ${data.action}  |  ${data.time_ms}ms  |  ${data.tokens_count} tokens`);
+      document.getElementById('result-badge').innerHTML =
+        '<span class="badge badge-green">✓ Success</span>';
+      document.getElementById('nav-meta').textContent =
+        `${data.action} · ${data.language.toUpperCase()} · ${data.time_ms}ms`;
+    } else {
+      setStatus('err', 'Compilation failed — check input');
+      renderSuggestions(data.suggestions);
+      document.getElementById('result-badge').innerHTML =
+        '<span class="badge badge-red">✗ Failed</span>';
+      document.getElementById('code-output').innerHTML =
+        `<div style="padding:16px;font-family:var(--mono);font-size:12px;color:var(--red)">
+          ${data.diagnostics || 'Unknown error'}
+        </div>`;
+      document.getElementById('nav-meta').textContent = 'Compile failed';
+    }
+  } catch(e) {
+    setStatus('err', 'Network error');
+    showToast('✗ Could not reach server');
+  }
+
+  btn.classList.remove('loading');
+  btn.disabled = false;
+}
+
+// ── Render code with syntax highlight ────────────────────────────────────
+function renderCode(code) {
+  const lines = code.split('\n');
+  let html = '<table class="code-table">';
+  lines.forEach((line, i) => {
+    html += `<tr>
+      <td class="ln">${i+1}</td>
+      <td class="lc">${highlight(line)}</td>
+    </tr>`;
+  });
+  html += '</table>';
+  const wrap = document.createElement('div');
+  wrap.className = 'code-wrap';
+  wrap.innerHTML = html;
+  document.getElementById('code-output').replaceWith(wrap);
+  wrap.id = 'code-output';
+}
+
+function highlight(line) {
+  // Escape HTML first
+  let s = line
+    .replace(/&/g,'&amp;')
+    .replace(/</g,'&lt;')
+    .replace(/>/g,'&gt;');
+
+  // Apply rules using non-greedy patterns that won't re-process spans
+  // Comments first (they take priority)
+  s = s.replace(/(#[^\n<]*)$/gm,     '<span class="cm">$1</span>');
+  s = s.replace(/(\/\/[^\n<]*)$/gm,  '<span class="cm">$1</span>');
+
+  // Strings (before keywords so keywords inside strings aren't colored)
+  s = s.replace(/("(?:[^"\\]|\\.)*"|'(?:[^'\\]|\\.)*'|`(?:[^`\\]|\\.)*`)/g,
+    '<span class="str">$1</span>');
+
+  // Keywords — only outside of already-tagged spans
+  const kwPattern = /\b(def|if|else|elif|for|while|return|import|from|in|not|and|or|True|False|None|int|float|str|list|void|printf|scanf|function|const|let|var|async|await|class|new|public|static|void|String|Scanner|System|Math|Arrays|import)\b/g;
+  s = s.replace(kwPattern, (match, kw) => {
+    // Don't color if already inside a span
+    return `<span class="kw">${kw}</span>`;
+  });
+
+  // Function calls
+  s = s.replace(/\b([A-Za-z_]\w*)\s*(?=\()/g, (match, fn) => {
+    if (['if','for','while','function','class'].includes(fn)) return match;
+    return `<span class="fn">${fn}</span>`;
+  });
+
+  // Numbers
+  s = s.replace(/(?<!["\w])(\b\d+\.?\d*\b)(?!["\w])/g,
+    '<span class="num">$1</span>');
+
+  // #include
+  s = s.replace(/(#include\s*&lt;[^&]*&gt;)/g,
+    '<span class="inc">$1</span>');
+
+  return s;
+}
+
+// ── Render tokens ─────────────────────────────────────────────────────────
+function renderTokens(tokens) {
+  const stream = document.getElementById('token-stream');
+  document.getElementById('token-count').textContent = `${tokens.length} tokens`;
+  if (!tokens.length) {
+    stream.innerHTML = '<span style="color:var(--muted)">No tokens</span>';
+    return;
+  }
+  stream.innerHTML = tokens.map(t =>
+    `<span class="tok tok-${t.tag}" title="${t.tag}">${escHtml(t.word)}</span>`
+  ).join('');
+}
+
+// ── Render intent ─────────────────────────────────────────────────────────
+function renderIntent(data) {
+  document.getElementById('i-action').textContent =
+    data.action     || '—';
+  document.getElementById('i-type').textContent   =
+    data.input_type || '—';
+  document.getElementById('i-lang').textContent   =
+    (data.language  || '').toUpperCase();
+
+  const conf = (data.confidence !== undefined && data.confidence !== null)
+    ? data.confidence : 0;
+  document.getElementById('i-conf').textContent   = `${conf}%`;
+  document.getElementById('conf-fill').style.width = `${conf}%`;
+}
+
+// ── Render AST ────────────────────────────────────────────────────────────
+function renderAST(ast, summary) {
+  const tree = document.getElementById('ast-tree');
+  if (!ast || !ast.type) {
+    tree.innerHTML = '<div class="empty-state"><div>No AST data</div></div>';
+    return;
+  }
+  tree.innerHTML = buildASTHtml(ast, 0, true);
+
+  const sumEl = document.getElementById('ast-summary');
+  if (summary) {
+    sumEl.innerHTML = `
+      <div class="ast-stat">Nodes: <span>${summary.total_nodes}</span></div>
+      <div class="ast-stat">Depth: <span>${summary.depth}</span></div>
+      ${Object.entries(summary.node_types||{}).slice(0,4).map(([k,v])=>
+        `<div class="ast-stat">${k}: <span>${v}</span></div>`
+      ).join('')}`;
+  }
+}
+
+function buildASTHtml(node, depth, isLast) {
+  const indent  = '&nbsp;&nbsp;&nbsp;&nbsp;'.repeat(depth);
+  const conn    = depth > 0 ? (isLast ? '└── ' : '├── ') : '';
+  const typeClass = `ast-${node.type}`;
+  const extras  = Object.entries(node)
+    .filter(([k]) => !['type','children'].includes(k))
+    .map(([k,v]) => `<span class="ast-prop"> ${k}=</span><span class="ast-val">${escHtml(String(v).substring(0,40))}</span>`)
+    .join('');
+
+  let html = `<div class="ast-node">
+    ${indent}<span style="opacity:.4">${conn}</span><span class="ast-type ${typeClass}">[${node.type}]</span>${extras}
+  </div>`;
+
+  const kids = node.children || [];
+  kids.forEach((child, i) => {
+    html += buildASTHtml(child, depth+1, i === kids.length-1);
+  });
+  return html;
+}
+
+// ── Render IR ─────────────────────────────────────────────────────────────
+function showIR(which) {
+  const raw = document.getElementById('tab-raw');
+  const opt = document.getElementById('tab-opt');
+  const ir  = document.getElementById('ir-output');
+
+  if (which === 'raw') {
+    raw.style.borderBottomColor = 'var(--accent2)';
+    raw.style.color = 'var(--accent2)';
+    opt.style.borderBottomColor = 'transparent';
+    opt.style.color = 'var(--muted)';
+    ir.innerHTML = rawIR ? colorizeIR(rawIR) :
+      '<div class="empty-state"><div class="empty-icon">⚙️</div><div>TAC appears here</div></div>';
+  } else {
+    opt.style.borderBottomColor = 'var(--accent2)';
+    opt.style.color = 'var(--accent2)';
+    raw.style.borderBottomColor = 'transparent';
+    raw.style.color = 'var(--muted)';
+    ir.innerHTML = optIR ? colorizeIR(optIR) :
+      '<div class="empty-state"><div class="empty-icon">⚡</div><div>Optimized TAC here</div></div>';
+  }
+}
+
+function colorizeIR(text) {
+  return escHtml(text)
+    .replace(/\bFUNC\b([^\n:]*)/g, '<span class="ir-func">FUNC$1</span>')
+    .replace(/\bEND\b([^\n]*)/g,   '<span class="ir-func">END$1</span>')
+    .replace(/^(L\d+:)/gm,         '<span class="ir-label">$1</span>')
+    .replace(/\b(GOTO|RETURN|CALL|PARAM|READ|PRINT|BUILTIN|IF NOT|IF|NOP)\b/g,
+                                    '<span class="ir-op">$1</span>')
+    .replace(/\b(t\d+)\b/g,        '<span class="ir-temp">$1</span>')
+    .replace(/(;[^\n]*)/g,          '<span class="ir-comment">$1</span>')
+    .replace(/(─+[^\n]*)/g,         '<span class="ir-header">$1</span>');
+}
+
+// ── Render optimizer ──────────────────────────────────────────────────────
+function renderOpt(report) {
+  const el = document.getElementById('opt-output');
+  if (!report) { el.textContent = 'No report'; return; }
+  el.innerHTML = escHtml(report)
+    .replace(/(\d+\.?\d*%)/g, '<span class="opt-saved">$1</span>')
+    .replace(/\b(TOTAL)\b/g,  '<span class="opt-total">TOTAL</span>')
+    .replace(/(─+)/g,          '<span class="ir-header">$1</span>');
+}
+
+// ── Copy code ─────────────────────────────────────────────────────────────
+function copyCode() {
+  if (!lastResult?.code) return showToast('Nothing to copy yet');
+  navigator.clipboard?.writeText(lastResult.code)
+    .then(() => showToast('✓ Code copied'));
+}
+
+// ── Status ────────────────────────────────────────────────────────────────
+function setStatus(type, msg) {
+  const dot = document.getElementById('sdot');
+  dot.className = 'sdot' + (type === 'ok' ? ' ok' : type === 'err' ? ' err' : ' run');
+  document.getElementById('status-msg').textContent = msg;
+}
+
+// ── Toast ─────────────────────────────────────────────────────────────────
+function showToast(msg) {
+  const t = document.getElementById('toast');
+  t.textContent = msg; t.classList.add('show');
+  setTimeout(() => t.classList.remove('show'), 2800);
+}
+
+// ── Utils ─────────────────────────────────────────────────────────────────
+const delay  = ms => new Promise(r => setTimeout(r, ms));
+const escHtml = s => String(s)
+  .replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+// ── Keyboard shortcut ─────────────────────────────────────────────────────
+document.addEventListener('DOMContentLoaded', () => {
+  document.getElementById('nl-input').addEventListener('keydown', e => {
+    if ((e.ctrlKey || e.metaKey) && e.key === 'Enter') compile();
+  });
+
+// ── Download report ────────────────────────────────────────────────────
+async function downloadReport() {
+  const sentence = document.getElementById('nl-input').value.trim();
+  if (!sentence) { showToast('⚠ Compile something first'); return; }
+
+  showToast('⏳ Generating report...');
+
+  try {
+    const res = await fetch('/api/report', {
+      method:  'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body:    JSON.stringify({ sentence, language: currentLang }),
+    });
+
+    if (!res.ok) {
+      const err = await res.json().catch(() => ({}));
+      showToast('✗ Report failed: ' + (err.error || res.status));
+      return;
+    }
+
+    const blob     = await res.blob();
+    const url      = URL.createObjectURL(blob);
+    const a        = document.createElement('a');
+    a.href         = url;
+    a.download     = `linguacode_report_${currentLang}.txt`;
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    URL.revokeObjectURL(url);
+    showToast('✓ Report downloaded');
+  } catch(e) {
+    showToast('✗ Network error: ' + e.message);
+  }
+}
+
+// ── Render suggestions (on failure) ───────────────────────────────────
+function renderSuggestions(sugg) {
+  const row  = document.getElementById('suggestions-row');
+  const body = document.getElementById('suggestions-body');
+  if (!sugg || !sugg.did_you_mean) { row.style.display = 'none'; return; }
+
+  row.style.display = 'block';
+  const chips = (sugg.suggestions || []).map(s =>
+    `<span class="chip" onclick="fillAndCompile('${s.replace(/'/g,"\\'")}')">
+      ${escHtml(s)}
+    </span>`
+  ).join('');
+
+  body.innerHTML = `
+    <div style="color:var(--muted);font-size:13px;margin-bottom:10px">
+      ${escHtml(sugg.explanation || '')}
+    </div>
+    <div class="chips">${chips}</div>`;
+}
+
+function fillAndCompile(sentence) {
+  const inp = document.getElementById('nl-input');
+  inp.value = sentence;
+  onInput(inp);
+  compile();
+}
+});
+</script>
+</body>
+</html>
